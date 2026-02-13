@@ -4,7 +4,7 @@ from pathlib import Path
 import json
 
 app = FastAPI(title="Mock Bank Server", version="1.0.0")
-DATA_DIR = Path(__file__).resolve().parents[2] / "bank_stub"
+DATA_DIR = Path("bank_stub")
 
 @app.get("/health")
 def health(): return {"status": "ok"}

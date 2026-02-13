@@ -12,3 +12,19 @@ services:
       dockerfile: Dockerfile
     container_name: mock-ledger
     ports: ["8002:8000"]
+
+  db:
+    image: postgres:17-alpine
+    container_name: gerald-db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: gerald_bnpl
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/init.sql
+
+volumes:
+  postgres_data:
