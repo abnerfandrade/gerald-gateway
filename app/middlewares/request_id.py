@@ -7,6 +7,7 @@ from starlette.responses import Response
 
 from app.contexts import set_request_id, set_user_id
 from app.logger import logger
+from app.metrics import HTTP_REQUEST_DURATION_SECONDS, HTTP_REQUESTS_TOTAL
 
 
 async def middleware(
@@ -49,6 +50,17 @@ async def middleware(
 
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Duration-Ms"] = str(int(duration_ms))
+
+        route = request.scope.get("route")
+        path = route.path if route else request.url.path
+
+        HTTP_REQUEST_DURATION_SECONDS.labels(
+            method=request.method, path=path
+        ).observe(duration_ms / 1000)
+
+        HTTP_REQUESTS_TOTAL.labels(
+            method=request.method, path=path, status=response.status_code
+        ).inc()
 
         return response
 

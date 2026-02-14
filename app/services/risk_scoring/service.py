@@ -1,6 +1,7 @@
 from app.services.risk_scoring.logic import RiskLogic
 from app.services.risk_scoring.datatypes import ScoringResult
 from app.services.bank_api.service import BankApiService
+from app.metrics import DECISION_COUNTER, CREDIT_LIMIT_DISTRIBUTION, RISK_SCORE_HISTOGRAM
 
 
 class RiskScoringService:
@@ -13,36 +14,36 @@ class RiskScoringService:
         },
         {
             "min": 10,
-            "max": 24,
+            "max": 19,
             "approved": True,
             "credit_limit_cents": 10000,
         },
         {
-            "min": 25,
-            "max": 39,
+            "min": 20,
+            "max": 29,
             "approved": True,
             "credit_limit_cents": 20000,
         },
         {
-            "min": 40,
-            "max": 54,
+            "min": 30,
+            "max": 39,
             "approved": True,
             "credit_limit_cents": 30000,
         },
         {
-            "min": 55,
-            "max": 69,
+            "min": 40,
+            "max": 59,
             "approved": True,
             "credit_limit_cents": 40000,
         },
         {
-            "min": 70,
-            "max": 84,
+            "min": 60,
+            "max": 79,
             "approved": True,
             "credit_limit_cents": 50000,
         },
         {
-            "min": 85,
+            "min": 80,
             "max": 100,
             "approved": True,
             "credit_limit_cents": 60000,
@@ -78,5 +79,15 @@ class RiskScoringService:
                     }
                 }
                 break
+    
+        scoring_result = ScoringResult(**decision)
 
-        return ScoringResult(**decision)
+        RISK_SCORE_HISTOGRAM.observe(risk_score)
+        if scoring_result.approved:
+            DECISION_COUNTER.labels(status="approved").inc()
+            CREDIT_LIMIT_DISTRIBUTION.observe(scoring_result.credit_limit_cents)
+        else:
+            DECISION_COUNTER.labels(status="rejected").inc()
+            CREDIT_LIMIT_DISTRIBUTION.observe(0)
+
+        return scoring_result
