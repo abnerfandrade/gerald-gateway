@@ -13,6 +13,21 @@ services:
     container_name: mock-ledger
     ports: ["8002:8000"]
 
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gerald-gateway
+    ports: ["8000:8000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/gerald
+      BANK_API_BASE: http://bank:8000
+      LEDGER_WEBHOOK_URL: http://ledger:8000/mock-ledger
+    depends_on:
+      - db
+      - bank
+      - ledger
   db:
     image: postgres:17-alpine
     container_name: gerald-db
