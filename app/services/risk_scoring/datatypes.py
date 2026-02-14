@@ -11,5 +11,6 @@ class DecisionFactors(BaseModel):
 class ScoringResult(BaseModel):
     approved: bool = Field(default=False, description="Whether the credit request is approved")
     credit_limit_cents: int = Field(default=0, description="Approved credit limit in cents")
+    score_band: str = Field(default="bucket_0", description="Score band classification")
     amount_granted_cents: int = Field(default=0, description="Amount granted in cents, which may be less than or equal to the amount requested")
     decision_factors: DecisionFactors = Field(default=DecisionFactors(), description="Detailed decision factors contributing to the score")

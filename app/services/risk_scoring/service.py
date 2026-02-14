@@ -71,6 +71,7 @@ class RiskScoringService:
                     "approved": rule["approved"],
                     "credit_limit_cents": rule["credit_limit_cents"],
                     "amount_granted_cents": min(amount_requested, rule["credit_limit_cents"]),
+                    "score_band": f"bucket_{rule['credit_limit_cents'] // 100}",
                     "decision_factors": {
                         "risk_score": risk_score,
                         "avg_daily_balance_cents": average_balance,

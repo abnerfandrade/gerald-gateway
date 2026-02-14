@@ -59,7 +59,7 @@ async def decision(
             credit_limit_cents=scoring_result.credit_limit_cents,
             amount_granted_cents=scoring_result.amount_granted_cents,
             score_numeric=scoring_result.decision_factors.risk_score,
-            score_band=None,
+            score_band=scoring_result.score_band,
             risk_factors=scoring_result.decision_factors.model_dump(),
         )
         saved_decision = await decision_repository.create(decision_data)
