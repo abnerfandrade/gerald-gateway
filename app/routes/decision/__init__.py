@@ -1,11 +1,9 @@
 from loguru import logger
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, status
 
 from app.config import settings
-from app.db.database import db
 from app.utils.date_utils import add_months
 from app.routes.decision.datatypes import DecisionRequest, DecisionResponse
 from app.routes.decision.dependencies import (
@@ -18,7 +16,7 @@ from app.routes.decision.dependencies import (
 )
 from app.services.risk_scoring.service import RiskScoringService
 from app.services.ledger.service import LedgerService
-from app.repositories.bnpl_decision import BnplDecisionRepository, BnplDecisionCreate
+from app.repositories.bnpl_decision import BnplDecisionRepository, BnplDecisionCreate, BnplDecisionFilters
 from app.repositories.bnpl_plan import BnplPlanRepository, BnplPlanCreate
 from app.repositories.bnpl_installment import BnplInstallmentRepository, BnplInstallmentCreate
 from app.repositories.outbound_webhook import OutboundWebhookRepository, OutboundWebhookCreate
@@ -41,6 +39,7 @@ async def decision(
     webhook_repository: OutboundWebhookRepository = Depends(get_outbound_webhook_repository),
     ledger_service: LedgerService = Depends(get_ledger_service),
 ) -> DecisionResponse:
+    """Process a BNPL decision request."""
     try:
         scoring_result = await risk_scoring_service.make_approval_decision(
             user_id=request.user_id,
@@ -114,12 +113,30 @@ async def decision(
         )
     except Exception as e:
         logger.error(f"Error making decision for user {request.user_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Error making decision")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error making decision")
 
 
 @router.get("/history")
 async def history(
     user_id: str = Query(..., description="User id"),
-    session: AsyncSession = Depends(db),
+    decision_repository: BnplDecisionRepository = Depends(get_bnpl_decision_repository),
 ) -> list[DecisionResponse]:
-    pass
+    """Retrieve decision history for a specific user."""
+    try:
+        filters = BnplDecisionFilters(user_id=user_id)
+        decisions = await decision_repository.get_all(filters=filters)
+        logger.info(f"Retrieved {len(decisions)} decisions for user {user_id}")
+
+        return [
+            DecisionResponse(
+                approved=decision.approved,
+                credit_limit_cents=decision.credit_limit_cents,
+                amount_granted_cents=decision.amount_granted_cents,
+                plan_id=str(decision.plans[0].id) if decision.plans else None,
+                decision_factors=decision.risk_factors or {}
+            )
+            for decision in decisions
+        ]
+    except Exception as e:
+        logger.error(f"Error retrieving decision history for user {user_id}: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error retrieving decision history")

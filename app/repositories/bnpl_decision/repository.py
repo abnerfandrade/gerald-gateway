@@ -2,6 +2,7 @@ import uuid
 from typing import Optional, Sequence
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.db.models import BnplDecision
 from app.repositories.base import BaseRepository
@@ -60,15 +61,15 @@ class BnplDecisionRepository(
         self,
         filters: Optional[BnplDecisionFilters] = None,
     ) -> Sequence[BnplDecision]:
-        """List BNPL decisions with optional filters.
+        """List BNPL decisions with eager-loaded plans (avoids N+1 queries).
 
         Args:
             filters: BnplDecisionFilters schema.
 
         Returns:
-            Sequence[BnplDecision]: A sequence of BnplDecision instances matching the given filters.
+            Sequence[BnplDecision]: A sequence of BnplDecision instances with plans eager-loaded.
         """
-        query = select(BnplDecision)
+        query = select(BnplDecision).options(selectinload(BnplDecision.plans))
 
         filter_map = {
             'user_id': lambda v: query.where(BnplDecision.user_id == v),
