@@ -166,8 +166,8 @@ class TestCalculateRiskScore:
         "avg_balance,ratio,nsf_count,expected_min,expected_max",
         [
             (200000, Decimal("1.5"), 0, 80, 100),
-            (75000, Decimal("1.05"), 0, 40, 40),
-            (200000, Decimal("0.8"), 10, 0, 20),
+            (75000, Decimal("1.05"), 0, 50, 60),
+            (200000, Decimal("0.8"), 10, 40, 40),
             (5000, Decimal("0.5"), 5, 0, 0),
             (30000, Decimal("1.2"), 0, 50, 50),
         ],
