@@ -5,10 +5,10 @@
     {
       "definition": {
         "type": "timeseries",
-        "title": "Approval Rate (1h)",
+        "title": "Approval Rate (%)",
         "requests": [
           {
-            "q": "sum:gerald.approved{*}.rollup(sum,3600)/(sum:gerald.approved{*}.rollup(sum,3600)+sum:gerald.declined{*}.rollup(sum,3600))"
+            "q": "(sum:bnpl_decision_total{status:approved}.as_count() / sum:bnpl_decision_total{*}.as_count()) * 100"
           }
         ]
       }
@@ -19,10 +19,10 @@
         "title": "Decisions total (by outcome)",
         "requests": [
           {
-            "q": "sum:gerald.approved{*}.as_count()"
+            "q": "sum:bnpl_decision_total{status:approved}.as_count()"
           },
           {
-            "q": "sum:gerald.declined{*}.as_count()"
+            "q": "sum:bnpl_decision_total{status:declined}.as_count()"
           }
         ]
       }
@@ -33,7 +33,18 @@
         "title": "Credit Limit Buckets",
         "requests": [
           {
-            "q": "sum:gerald.credit_limit.bucket{*} by {bucket}"
+            "q": "sum:bnpl_credit_limit_distribution.bucket{*} by {bucket}"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Risk Score Distribution (Buckets)",
+        "requests": [
+          {
+            "q": "sum:bnpl_risk_score_value.bucket{*} by {bucket}"
           }
         ]
       }
@@ -44,10 +55,10 @@
         "title": "Webhook Latency (p50/p95)",
         "requests": [
           {
-            "q": "avg:webhook.latency.seconds{*}.rollup(avg,300)"
+            "q": "avg:http_request_duration_seconds{*}.rollup(avg,300)"
           },
           {
-            "q": "pct:95:webhook.latency.seconds{*}"
+            "q": "p95:http_request_duration_seconds{*}"
           }
         ]
       }
@@ -58,7 +69,7 @@
         "title": "Bank Fetch Failures",
         "requests": [
           {
-            "q": "sum:bank.fetch.failures{*}.as_count()"
+            "q": "sum:http_requests_total{status:5*}.as_count()"
           }
         ]
       }
