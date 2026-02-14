@@ -1,7 +1,7 @@
 from uuid import UUID
 from loguru import logger
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, status
 
 from app.routes.plan.datatypes import PlanResponse, InstallmentResponse
 from app.routes.plan.dependencies import (
@@ -10,6 +10,7 @@ from app.routes.plan.dependencies import (
 )
 from app.repositories.bnpl_plan import BnplPlanRepository
 from app.repositories.bnpl_installment import BnplInstallmentRepository, BnplInstallmentFilters
+from app.contexts import set_user_id
 
 router = APIRouter(prefix="/v1/plan", tags=["plan"])
 
@@ -20,6 +21,7 @@ def init_app(app: FastAPI) -> None:
 
 @router.get("/{plan_id}")
 async def get_plan(
+    http_request: Request,
     plan_id: str = Path(..., description="Plan UUID"),
     plan_repository: BnplPlanRepository = Depends(get_bnpl_plan_repository),
     installment_repository: BnplInstallmentRepository = Depends(get_bnpl_installment_repository),
@@ -27,8 +29,12 @@ async def get_plan(
     """Retrieve a BNPL repayment plan and its installments."""
     try:
         plan_uuid = UUID(plan_id)
-        
         plan = await plan_repository.get_by_id(plan_uuid)
+
+        if plan:
+            set_user_id(plan.user_id)
+            http_request.scope["user_id"] = plan.user_id
+
         if not plan:
             logger.warning(f"Plan not found with ID: {plan_id}")
             raise HTTPException(
@@ -36,7 +42,7 @@ async def get_plan(
                 detail="Plan not found"
             )
 
-        logger.info(f"Retrieved plan {plan_id} for user {plan.user_id}")
+        logger.info(f"Retrieved plan {plan_id}")
 
         filters = BnplInstallmentFilters(plan_id=plan_uuid)
         installments = await installment_repository.get_all(filters=filters)

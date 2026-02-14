@@ -10,4 +10,4 @@ db-schema:
 	psql $$DATABASE_URL -f db/schema.sql
 
 dev:
-	uvicorn app:create_app --host 0.0.0.0 --port 8000 --reload
+	uvicorn --factory app:create_app --host 0.0.0.0 --port 8000 --reload

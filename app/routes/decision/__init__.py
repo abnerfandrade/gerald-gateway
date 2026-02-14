@@ -1,7 +1,7 @@
 from loguru import logger
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 
 from app.config import settings
 from app.utils.date_utils import add_months
@@ -20,6 +20,7 @@ from app.repositories.bnpl_decision import BnplDecisionRepository, BnplDecisionC
 from app.repositories.bnpl_plan import BnplPlanRepository, BnplPlanCreate
 from app.repositories.bnpl_installment import BnplInstallmentRepository, BnplInstallmentCreate
 from app.repositories.outbound_webhook import OutboundWebhookRepository, OutboundWebhookCreate
+from app.contexts import set_user_id
 
 router = APIRouter(prefix="/v1/decision", tags=["decision"])
 
@@ -31,6 +32,7 @@ def init_app(app: FastAPI) -> None:
 @router.post("/")
 async def decision(
     request: DecisionRequest,
+    http_request: Request,
     background_tasks: BackgroundTasks,
     risk_scoring_service: RiskScoringService = Depends(get_risk_scoring_service),
     decision_repository: BnplDecisionRepository = Depends(get_bnpl_decision_repository),
@@ -40,12 +42,15 @@ async def decision(
     ledger_service: LedgerService = Depends(get_ledger_service),
 ) -> DecisionResponse:
     """Process a BNPL decision request."""
+    set_user_id(request.user_id)
+    http_request.scope["user_id"] = request.user_id
+
     try:
         scoring_result = await risk_scoring_service.make_approval_decision(
             user_id=request.user_id,
             amount_requested=request.amount_cents_requested,
         )
-        logger.info(f"Decision made for user {request.user_id}: approved={scoring_result.approved}")
+        logger.info(f"Decision made: approved={scoring_result.approved}")
 
         decision_data = BnplDecisionCreate(
             user_id=request.user_id,
@@ -69,7 +74,7 @@ async def decision(
             )
             saved_plan = await plan_repository.create(plan_data)
             plan_id = str(saved_plan.id)
-            logger.info(f"Plan created for user {request.user_id} with ID: {plan_id}")
+            logger.info(f"Plan created with ID: {plan_id}")
 
             installment_amount = scoring_result.amount_granted_cents // 4
             today = date.today()
@@ -112,20 +117,24 @@ async def decision(
             decision_factors=scoring_result.decision_factors.model_dump()
         )
     except Exception as e:
-        logger.error(f"Error making decision for user {request.user_id}: {str(e)}")
+        logger.error(f"Error making decision: {str(e)}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error making decision")
 
 
 @router.get("/history")
 async def history(
+    http_request: Request,
     user_id: str = Query(..., description="User id"),
     decision_repository: BnplDecisionRepository = Depends(get_bnpl_decision_repository),
 ) -> list[DecisionResponse]:
     """Retrieve decision history for a specific user."""
+    set_user_id(user_id)
+    http_request.scope["user_id"] = user_id
+
     try:
         filters = BnplDecisionFilters(user_id=user_id)
         decisions = await decision_repository.get_all(filters=filters)
-        logger.info(f"Retrieved {len(decisions)} decisions for user {user_id}")
+        logger.info(f"Retrieved {len(decisions)} decisions")
 
         return [
             DecisionResponse(
@@ -138,5 +147,5 @@ async def history(
             for decision in decisions
         ]
     except Exception as e:
-        logger.error(f"Error retrieving decision history for user {user_id}: {str(e)}")
+        logger.error(f"Error retrieving decision history: {str(e)}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error retrieving decision history")
