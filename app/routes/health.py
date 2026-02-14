@@ -8,5 +8,5 @@ def init_app(app: FastAPI) -> None:
 
 
 @router.get("/")
-def health():
+async def health():
     return {"status": "ok"}
