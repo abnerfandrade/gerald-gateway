@@ -159,24 +159,11 @@ Due Dates: [T+1 month, T+2 months, T+3 months, T+4 months]
 
 ---
 
-### 🔄 Resilience: Transactional Outbox Pattern
+### 🔄 Resilience: Webhook Delivery (Implementation)
 
-**Problem:** After approving a loan, we must notify the Ledger service. If the HTTP call to the Ledger fails (network timeout, service down), we risk creating an approved loan that the Ledger doesn't know about - a consistency violation.
+**Problem:** After approving a loan, we must notify the Ledger service. Making a synchronous HTTP call during the transaction is risky: if the network fails, we might roll back a valid decision or leave the system in an inconsistent state.
 
-**Solution:** We use a **Transactional Outbox** pattern via the `outbound_webhook` table:
-
-```sql
-CREATE TABLE outbound_webhook (
-    id UUID PRIMARY KEY,
-    event_type TEXT NOT NULL,
-    payload JSONB NOT NULL,
-    target_url TEXT NOT NULL,
-    status TEXT DEFAULT 'pending',
-    attempts INT DEFAULT 0,
-    last_attempt_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-```
+**Implementation:** I leveraged the provided outbound_webhook table to implement the Transactional Outbox Pattern. The focus was on ensuring atomic persistence of the decision and the notification intent.
 
 **How it works:**
 
@@ -185,7 +172,7 @@ CREATE TABLE outbound_webhook (
 3. If the HTTP call succeeds → status is updated to `sent`.
 4. If it fails → status is set to `failed`, `attempts` is incremented, and the row remains in the table for a future retry worker to process.
 
-**Why not just call the Ledger directly?** Because the Ledger notification is a side effect. If the HTTP call fails mid-request, we'd have to rollback the entire decision - or worse, we'd have an orphaned decision. The outbox pattern decouples persistence from delivery, achieving **eventual consistency** without risking data loss.
+**Why not just call the Ledger directly?** It decouples the business logic (approving credit) from the infrastructure reliability (network calls). Even though the architecture was suggested by the schema, correctly implementing the atomic commit was crucial to prevent "orphaned" loans.
 
 ### 📊 Observability
 
@@ -375,10 +362,10 @@ This service was built as an MVP to demonstrate core BNPL logic. To scale this t
 - **Current:** If the client retries the `POST /decision` call due to a network timeout, we might generate a second loan plan.
 - **Future:** Implement an **Idempotency Key** mechanism (e.g., passing a `Idempotency-Key` header). The service would check Redis to see if this key was already processed and return the original decision instead of creating a duplicate debt.
 
-### 3. Database Performance & Analytics
+### 3. Data Processing & Performance
 
-- **Current:** We load 90 days of transactions into Python memory to calculate ADB and Ratios. This is O(N) and fine for ~1000 transactions.
-- **Future:** As history grows (e.g., 6 months or 1 year), fetching all rows becomes slow. We would move the heavy lifting to the database using **SQL Aggregations**.
+- **Current:** We fetch raw transactions from the external Bank API and process them **in-memory** (Python). This creates a heavy runtime dependency on the external service and increases memory usage.
+- **Future:** Implement a **Data Ingestion Pipeline**. We would persist the transaction history into our own local analytical store. This would enable us to perform **SQL Aggregations** for risk calculations, decoupled from the external API's latency.
 
 ### 4. Risk Engine Flexibility
 
