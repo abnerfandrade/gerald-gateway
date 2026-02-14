@@ -74,12 +74,12 @@ class RiskLogic:
             user_score -= 10
 
         if average_balance > 100000:
-            user_score += 40
+            user_score += 70
         elif average_balance >= 50000 and average_balance <= 100000:
-            user_score += 20
+            user_score += 40
         elif average_balance >= 10000 and average_balance < 50000:
             user_score += 10
-        else:
+        elif average_balance <= 0:
             user_score -= 10
 
         return max(0, min(user_score, max_score))
