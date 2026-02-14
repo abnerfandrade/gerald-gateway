@@ -1,14 +1,27 @@
 from loguru import logger
+from datetime import date
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.database import db
+from app.utils.date_utils import add_months
 from app.routes.decision.datatypes import DecisionRequest, DecisionResponse
-from app.routes.decision.dependencies import get_risk_scoring_service
-from app.services.bank_api.service import BankApiService
-from app.services.risk_scoring.logic import RiskLogic
+from app.routes.decision.dependencies import (
+    get_risk_scoring_service,
+    get_bnpl_decision_repository,
+    get_bnpl_plan_repository,
+    get_bnpl_installment_repository,
+    get_outbound_webhook_repository,
+    get_ledger_service,
+)
 from app.services.risk_scoring.service import RiskScoringService
+from app.services.ledger.service import LedgerService
+from app.repositories.bnpl_decision import BnplDecisionRepository, BnplDecisionCreate
+from app.repositories.bnpl_plan import BnplPlanRepository, BnplPlanCreate
+from app.repositories.bnpl_installment import BnplInstallmentRepository, BnplInstallmentCreate
+from app.repositories.outbound_webhook import OutboundWebhookRepository, OutboundWebhookCreate
 
 router = APIRouter(prefix="/v1/decision", tags=["decision"])
 
@@ -20,22 +33,84 @@ def init_app(app: FastAPI) -> None:
 @router.post("/")
 async def decision(
     request: DecisionRequest,
+    background_tasks: BackgroundTasks,
     risk_scoring_service: RiskScoringService = Depends(get_risk_scoring_service),
-    session: AsyncSession = Depends(db),
+    decision_repository: BnplDecisionRepository = Depends(get_bnpl_decision_repository),
+    plan_repository: BnplPlanRepository = Depends(get_bnpl_plan_repository),
+    installment_repository: BnplInstallmentRepository = Depends(get_bnpl_installment_repository),
+    webhook_repository: OutboundWebhookRepository = Depends(get_outbound_webhook_repository),
+    ledger_service: LedgerService = Depends(get_ledger_service),
 ) -> DecisionResponse:
     try:
-        decision = await risk_scoring_service.make_approval_decision(
+        scoring_result = await risk_scoring_service.make_approval_decision(
             user_id=request.user_id,
             amount_requested=request.amount_cents_requested,
         )
-        logger.info(f"Decision made for user {request.user_id}")
+        logger.info(f"Decision made for user {request.user_id}: approved={scoring_result.approved}")
+
+        decision_data = BnplDecisionCreate(
+            user_id=request.user_id,
+            requested_cents=request.amount_cents_requested,
+            approved=scoring_result.approved,
+            credit_limit_cents=scoring_result.credit_limit_cents,
+            amount_granted_cents=scoring_result.amount_granted_cents,
+            score_numeric=scoring_result.decision_factors.risk_score,
+            score_band=None,
+            risk_factors=scoring_result.decision_factors.model_dump(),
+        )
+        saved_decision = await decision_repository.create(decision_data)
+        logger.info(f"Decision saved to database with ID: {saved_decision.id}")
+
+        plan_id = None
+        if scoring_result.approved:
+            plan_data = BnplPlanCreate(
+                decision_id=saved_decision.id,
+                user_id=request.user_id,
+                total_cents=scoring_result.amount_granted_cents,
+            )
+            saved_plan = await plan_repository.create(plan_data)
+            plan_id = str(saved_plan.id)
+            logger.info(f"Plan created for user {request.user_id} with ID: {plan_id}")
+
+            installment_amount = scoring_result.amount_granted_cents // 4
+            today = date.today()
+
+            for i in range(1, 5):
+                due_date = add_months(today, i)
+                installment_data = BnplInstallmentCreate(
+                    plan_id=saved_plan.id,
+                    amount_cents=installment_amount,
+                    due_date=due_date,
+                )
+                saved_installment = await installment_repository.create(installment_data)
+                logger.info(f"Installment created for plan ID {saved_plan.id} with ID: {saved_installment.id}")
+
+            webhook_data = OutboundWebhookCreate(
+                event_type="loan_created",
+                target_url=settings.LEDGER_WEBHOOK_URL,
+                payload={
+                    "event_type": "loan_created",
+                    "user_id": request.user_id,
+                    "approved": scoring_result.approved,
+                    "amount_granted_cents": scoring_result.amount_granted_cents,
+                    "plan_id": plan_id,
+                },
+            )
+            saved_webhook = await webhook_repository.create(webhook_data)
+            logger.info(f"Outbound webhook created with ID: {saved_webhook.id}")
+
+            background_tasks.add_task(
+                ledger_service.send_decision_webhook, 
+                str(saved_webhook.id)
+            )
+            logger.info(f"Webhook send task enqueued for webhook ID: {saved_webhook.id}")
 
         return DecisionResponse(
-            approved=decision.approved,
-            credit_limit_cents=decision.credit_limit_cents,
-            amount_granted_cents=decision.amount_granted_cents,
-            plan_id=None,
-            decision_factors=decision.decision_factors.model_dump()
+            approved=scoring_result.approved,
+            credit_limit_cents=scoring_result.credit_limit_cents,
+            amount_granted_cents=scoring_result.amount_granted_cents,
+            plan_id=plan_id,
+            decision_factors=scoring_result.decision_factors.model_dump()
         )
     except Exception as e:
         logger.error(f"Error making decision for user {request.user_id}: {str(e)}")
